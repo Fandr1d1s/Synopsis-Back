@@ -43,7 +43,7 @@ public class DocumentService {
     
     // Создать документ
     @Transactional
-    public DocumentResponse createDocument(DocumentCreateRequest request) {
+    public DocumentDetailResponse createDocument(DocumentCreateRequest request) {
         User currentUser = getCurrentUser();
         
         Document document = new Document();
@@ -63,11 +63,11 @@ public class DocumentService {
         Document savedDocument = documentRepository.save(document);
         log.info("Document created with id: {}", savedDocument.getId());
         
-        return convertToResponse(savedDocument);
+        return convertToDetailResponse(savedDocument);
     }
     
-    // Получить список документов пользователя
-    public DocumentListResponse getUserDocuments(int page, int size, String title) {
+    // Получить список документов пользователя (БЕЗ контента)
+    public DocumentListWrapper getUserDocuments(int page, int size, String title) {
         User currentUser = getCurrentUser();
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt"));
         
@@ -80,32 +80,33 @@ public class DocumentService {
                     currentUser, DocumentStatus.DELETED, pageable);
         }
         
-        List<DocumentResponse> documents = documentPage.getContent()
+        List<DocumentListResponse> documents = documentPage.getContent()
                 .stream()
-                .map(this::convertToResponse)
+                .map(this::convertToListResponse)
                 .collect(Collectors.toList());
         
-        DocumentListResponse response = new DocumentListResponse();
-        response.setDocuments(documents);
-        response.setTotal((int) documentPage.getTotalElements());
-        response.setPage(page);
-        response.setPageSize(size);
+        DocumentListWrapper wrapper = new DocumentListWrapper();
+        wrapper.setDocuments(documents);
+        wrapper.setTotal((int) documentPage.getTotalElements());
+        wrapper.setPage(page);
+        wrapper.setPageSize(size);
+        wrapper.setTotalPages(documentPage.getTotalPages());
         
-        return response;
+        return wrapper;
     }
     
-    // Получить документ по ID
-    public DocumentResponse getDocumentById(UUID id) {
+    // Получить документ по ID (С контентом)
+    public DocumentDetailResponse getDocumentById(UUID id) {
         User currentUser = getCurrentUser();
         Document document = documentRepository.findByIdAndOwner(id, currentUser)
                 .orElseThrow(() -> new RuntimeException("Document not found or access denied"));
         
-        return convertToResponse(document);
+        return convertToDetailResponse(document);
     }
     
     // Обновить документ
     @Transactional
-    public DocumentResponse updateDocument(UUID id, DocumentUpdateRequest request) {
+    public DocumentDetailResponse updateDocument(UUID id, DocumentUpdateRequest request) {
         User currentUser = getCurrentUser();
         Document document = documentRepository.findByIdAndOwner(id, currentUser)
                 .orElseThrow(() -> new RuntimeException("Document not found or access denied"));
@@ -142,7 +143,7 @@ public class DocumentService {
         Document updatedDocument = documentRepository.save(document);
         log.info("Document updated with id: {}", updatedDocument.getId());
         
-        return convertToResponse(updatedDocument);
+        return convertToDetailResponse(updatedDocument);
     }
     
     // Удалить документ (soft delete)
@@ -166,20 +167,17 @@ public class DocumentService {
         Document document = documentRepository.findByIdAndOwner(id, currentUser)
                 .orElseThrow(() -> new RuntimeException("Document not found or access denied"));
         
-        // Здесь будет логика экспорта в различные форматы
-        // Пока просто возвращаем JSON
         try {
             String exportFormat = format != null ? format.toLowerCase() : "json";
             
             switch (exportFormat) {
                 case "json":
-                    return objectMapper.writeValueAsString(convertToResponse(document));
+                    return objectMapper.writeValueAsString(convertToDetailResponse(document));
                 case "text":
                     return extractTextFromContent(document.getContent());
                 case "html":
                     return convertToHtml(document);
                 case "pdf":
-                    // TODO: Implement PDF export
                     throw new UnsupportedOperationException("PDF export not implemented yet");
                 default:
                     throw new IllegalArgumentException("Unsupported export format: " + format);
@@ -201,18 +199,59 @@ public class DocumentService {
     }
     
     // Вспомогательные методы
+    
+    // Конвертация для списка (БЕЗ контента)
+    private DocumentListResponse convertToListResponse(Document document) {
+        DocumentListResponse response = new DocumentListResponse();
+        response.setId(document.getId());
+        response.setTitle(document.getTitle());
+        response.setSchemaVersion(document.getSchemaVersion());
+        // НЕ включаем content и metadata
+        response.setOwnerId(document.getOwner().getId());
+        response.setOwnerName(document.getOwner().getFullName());
+        response.setUpdatedById(document.getUpdatedBy() != null ? 
+                document.getUpdatedBy().getId() : null);
+        response.setUpdatedByName(document.getUpdatedBy() != null ? 
+                document.getUpdatedBy().getFullName() : null);
+        response.setStatus(document.getStatus());
+        response.setIsArchived(document.isArchived());
+        response.setCreatedAt(document.getCreatedAt());
+        response.setUpdatedAt(document.getUpdatedAt());
+        return response;
+    }
+    
+    // Конвертация для детального просмотра (С контентом)
+    private DocumentDetailResponse convertToDetailResponse(Document document) {
+        DocumentDetailResponse response = new DocumentDetailResponse();
+        response.setId(document.getId());
+        response.setTitle(document.getTitle());
+        response.setSchemaVersion(document.getSchemaVersion());
+        response.setContent(document.getContent());
+        response.setMetadata(document.getMetadata());
+        response.setOwnerId(document.getOwner().getId());
+        response.setOwnerName(document.getOwner().getFullName());
+        response.setUpdatedById(document.getUpdatedBy() != null ? 
+                document.getUpdatedBy().getId() : null);
+        response.setUpdatedByName(document.getUpdatedBy() != null ? 
+                document.getUpdatedBy().getFullName() : null);
+        response.setStatus(document.getStatus());
+        response.setIsArchived(document.isArchived());
+        response.setCreatedAt(document.getCreatedAt());
+        response.setUpdatedAt(document.getUpdatedAt());
+        return response;
+    }
+    
     private JsonNode createEmptyContent() {
         try {
-            String emptyContent = """
+            return objectMapper.readTree("""
                 {
                     "documentId": null,
                     "root": [],
                     "blocks": {}
                 }
-                """;
-            return objectMapper.readTree(emptyContent);
+                """);
         } catch (Exception e) {
-            throw new RuntimeException("Failed to create empty content", e);
+            return objectMapper.createObjectNode();
         }
     }
     
@@ -261,25 +300,5 @@ public class DocumentService {
         } catch (Exception e) {
             return "<html><body><h1>Export Error</h1></body></html>";
         }
-    }
-    
-    private DocumentResponse convertToResponse(Document document) {
-        DocumentResponse response = new DocumentResponse();
-        response.setId(document.getId());
-        response.setTitle(document.getTitle());
-        response.setSchemaVersion(document.getSchemaVersion());
-        response.setContent(document.getContent());
-        response.setMetadata(document.getMetadata());
-        response.setOwnerId(document.getOwner().getId());
-        response.setOwnerName(document.getOwner().getFullName());
-        response.setUpdatedById(document.getUpdatedBy() != null ? 
-                document.getUpdatedBy().getId() : null);
-        response.setUpdatedByName(document.getUpdatedBy() != null ? 
-                document.getUpdatedBy().getFullName() : null);
-        response.setStatus(document.getStatus());
-        response.setIsArchived(document.isArchived());
-        response.setCreatedAt(document.getCreatedAt());
-        response.setUpdatedAt(document.getUpdatedAt());
-        return response;
     }
 }

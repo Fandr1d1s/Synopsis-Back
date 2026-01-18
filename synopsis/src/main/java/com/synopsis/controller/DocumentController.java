@@ -22,42 +22,42 @@ public class DocumentController {
     
     // Создать документ
     @PostMapping
-    public ResponseEntity<DocumentResponse> createDocument(
+    public ResponseEntity<DocumentDetailResponse> createDocument(
             @Valid @RequestBody DocumentCreateRequest request) {
-        DocumentResponse response = documentService.createDocument(request);
+        DocumentDetailResponse response = documentService.createDocument(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
     
-    // Получить список документов пользователя
+    // Получить список документов пользователя (БЕЗ контента)
     @GetMapping
-    public ResponseEntity<DocumentListResponse> getUserDocuments(
+    public ResponseEntity<DocumentListWrapper> getUserDocuments(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) String title) {
         
         if (page < 0) page = 0;
         if (size < 1) size = 10;
-        if (size > 100) size = 100; // Ограничение на размер страницы
+        if (size > 100) size = 100;
         
-        DocumentListResponse response = documentService.getUserDocuments(page, size, title);
+        DocumentListWrapper response = documentService.getUserDocuments(page, size, title);
         return ResponseEntity.ok(response);
     }
     
-    // Получить документ по ID
+    // Получить документ по ID (С контентом)
     @GetMapping("/{id}")
     @PreAuthorize("@documentService.isDocumentOwner(#id)")
-    public ResponseEntity<DocumentResponse> getDocument(@PathVariable UUID id) {
-        DocumentResponse response = documentService.getDocumentById(id);
+    public ResponseEntity<DocumentDetailResponse> getDocument(@PathVariable UUID id) {
+        DocumentDetailResponse response = documentService.getDocumentById(id);
         return ResponseEntity.ok(response);
     }
     
     // Обновить документ
     @PutMapping("/{id}")
     @PreAuthorize("@documentService.isDocumentOwner(#id)")
-    public ResponseEntity<DocumentResponse> updateDocument(
+    public ResponseEntity<DocumentDetailResponse> updateDocument(
             @PathVariable UUID id,
             @Valid @RequestBody DocumentUpdateRequest request) {
-        DocumentResponse response = documentService.updateDocument(id, request);
+        DocumentDetailResponse response = documentService.updateDocument(id, request);
         return ResponseEntity.ok(response);
     }
     
@@ -105,14 +105,5 @@ public class DocumentController {
         headers.setContentDispositionFormData("attachment", filename);
         
         return new ResponseEntity<>(exportedContent, headers, HttpStatus.OK);
-    }
-    
-    // Дополнительный эндпоинт для быстрого экспорта через GET
-    @GetMapping("/{id}/export")
-    @PreAuthorize("@documentService.isDocumentOwner(#id)")
-    public ResponseEntity<String> exportDocumentGet(
-            @PathVariable UUID id,
-            @RequestParam(defaultValue = "json") String format) {
-        return exportDocument(id, format);
     }
 }
