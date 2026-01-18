@@ -1,10 +1,17 @@
 package com.synopsis.model.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import lombok.Data;
 
-@Data
 public class UpdateRoleRequest {
     @NotBlank(message = "Role is required")
     private String role; // "USER", "ADMIN", "MODERATOR"
+
+    public String getRole() {
+        return role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
+
 }
